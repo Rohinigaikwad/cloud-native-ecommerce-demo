@@ -23,7 +23,8 @@ What was actually run to verify each part of the system, and what it returned. R
 | 17 | Kubernetes load balancing | 10 fresh connections to `product-service` | ✅ split 6 / 4 across the 2 pods |
 | 18 | Kubernetes self-healing | `kubectl delete pod` (Product service) | ✅ replacement Running in < 8 s, API kept answering |
 | 19 | Full journey on Kubernetes | Browser E2E against `http://localhost:8080` | ✅ remote from `:8081`, gateway `:8082`, order confirmed |
-| 20 | GitHub Actions | Push to `main` → run [#1](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/actions/runs/46836269821) | ✅ all 10 jobs green in 2m 10s |
+| 20 | GitHub Actions: push trigger | Push to `main` → runs [#1](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/actions/runs/46836269821) and [#2](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/actions/runs/46837005338) | ✅ all 10 jobs green (2m 10s, 1m 54s) |
+| 21 | GitHub Actions: pull-request trigger | [PR #1](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/pull/1) → [run](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/actions/runs/46837401933) (event `pull_request`) | ✅ all 10 checks green on the PR |
 
 ## GitHub Actions run #1
 
