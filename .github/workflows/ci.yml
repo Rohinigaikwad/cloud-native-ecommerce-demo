@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: # allows a manual run from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 1) .NET microservices + gateway: restore, build, unit/integration tests
+  backend:
+    name: Backend - build & test (.NET)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore CloudNativeDemo.slnx
+      - run: dotnet build CloudNativeDemo.slnx -c Release --no-restore
+      - run: dotnet test CloudNativeDemo.slnx -c Release --no-build --logger trx --results-directory TestResults
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: backend-test-results
+          path: backend/TestResults/*.trx
+
+  # 2) Angular Shell and Products remote: independent builds, same pipeline
+  frontend:
+    name: Frontend - build & test (${{ matrix.app }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [shell, products-mfe]
+    defaults:
+      run:
+        working-directory: frontend/${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/${{ matrix.app }}/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx ng test --watch=false
+      - run: npx ng build --configuration production
+
+  # 3) Every service builds into a container image (validation only - not pushed)
+  docker-images:
+    name: Docker image - ${{ matrix.image }}
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: product-service
+            context: backend/src/ProductService
+          - image: order-service
+            context: backend/src/OrderService
+          - image: api-gateway
+            context: backend/src/ApiGateway
+          - image: products-mfe
+            context: frontend/products-mfe
+          - image: shell
+            context: frontend/shell
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          tags: cloudnative-demo/${{ matrix.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  # 4) Whole system in Docker Compose + HTTP smoke test through the API Gateway
+  integration:
+    name: Integration - Docker Compose smoke test
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the stack
+        run: docker compose up --build -d --wait --wait-timeout 300
+      - name: Smoke test through the API Gateway
+        run: |
+          set -euo pipefail
+          echo "Gateway health:"; curl -fsS http://localhost:5000/health; echo
+
+          count=$(curl -fsS http://localhost:5000/api/products | jq length)
+          echo "Products via gateway: $count"; test "$count" -eq 6
+
+          order=$(curl -fsS -X POST http://localhost:5000/api/orders \
+            -H 'Content-Type: application/json' \
+            -d '{"productId":3,"quantity":2,"customerName":"CI Bot"}')
+          echo "Created order: $order"
+          echo "$order" | jq -e '.status == "Confirmed" and .total == 698'
+
+          id=$(echo "$order" | jq -r .id)
+          curl -fsS "http://localhost:5000/api/orders/$id" | jq -e '.id == "'"$id"'"'
+
+          echo "CORS preflight from the Shell origin:"
+          curl -fsS -o /dev/null -D - -X OPTIONS http://localhost:5000/api/orders \
+            -H 'Origin: http://localhost:4200' -H 'Access-Control-Request-Method: POST' \
+            | grep -i '^access-control-allow-origin: http://localhost:4200'
+
+          echo "Frontends:"
+          curl -fsS http://localhost:4200/ | grep -q '<app-root>'
+          curl -fsS http://localhost:4200/federation.manifest.json | jq -e '."products-mfe"'
+          curl -fsS http://localhost:4201/remoteEntry.json | jq -e '.name == "products-mfe"'
+          echo "All smoke tests passed"
+      - name: Container logs
+        if: always()
+        run: docker compose logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose down
+
+  # 5) Kubernetes manifests are valid against the Kubernetes API schemas
+  k8s-manifests:
+    name: Kubernetes manifests - validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install kubeconform
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+      - name: Render and validate
+        run: kubectl kustomize k8s | kubeconform -strict -summary -output text

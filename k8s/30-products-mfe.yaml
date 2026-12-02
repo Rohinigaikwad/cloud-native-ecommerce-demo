@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: products-mfe
+  namespace: cloud-native-demo
+  labels: { app: products-mfe, tier: frontend }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: products-mfe }
+  template:
+    metadata:
+      labels: { app: products-mfe, tier: frontend }
+    spec:
+      containers:
+        - name: products-mfe
+          image: cloudnative-demo/products-mfe:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          env:
+            - name: API_BASE_URL
+              valueFrom: { configMapKeyRef: { name: shop-config, key: API_BASE_URL } }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: 80 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: products-mfe
+  namespace: cloud-native-demo
+spec:
+  type: LoadBalancer # http://localhost:8081
+  selector: { app: products-mfe }
+  ports:
+    - port: 8081
+      targetPort: 80

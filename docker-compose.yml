@@ -1,0 +1,75 @@
+# Cloud-Native E-Commerce Demo - full stack on one machine.
+#   docker compose up --build -d     then open http://localhost:4200
+#
+# Two kinds of URLs appear below:
+#   * internal URLs (http://product-service:8080) - container-to-container, resolved by Docker's DNS
+#   * browser URLs  (http://localhost:5000)        - what your browser calls via the published ports
+
+name: cloud-native-demo
+
+services:
+  product-service:
+    build: ./backend/src/ProductService
+    image: cloudnative-demo/product-service:latest
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+    networks: [shop-net]
+    # No "ports:" - only reachable inside the Docker network (through the gateway)
+
+  order-service:
+    build: ./backend/src/OrderService
+    image: cloudnative-demo/order-service:latest
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Service-to-service call: Order service -> Product service by its compose service name
+      Services__ProductServiceUrl: http://product-service:8080
+    depends_on:
+      product-service:
+        condition: service_healthy
+    networks: [shop-net]
+
+  api-gateway:
+    build: ./backend/src/ApiGateway
+    image: cloudnative-demo/api-gateway:latest
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ReverseProxy__Clusters__products__Destinations__primary__Address: http://product-service:8080
+      ReverseProxy__Clusters__orders__Destinations__primary__Address: http://order-service:8080
+      Cors__AllowedOrigins__0: http://localhost:4200
+      Cors__AllowedOrigins__1: http://localhost:4201
+    ports:
+      - "5000:8080"   # the single public entry point for APIs
+    depends_on:
+      product-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    networks: [shop-net]
+
+  products-mfe:
+    build: ./frontend/products-mfe
+    image: cloudnative-demo/products-mfe:latest
+    environment:
+      API_BASE_URL: http://localhost:5000
+    ports:
+      - "4201:80"
+    networks: [shop-net]
+
+  shell:
+    build: ./frontend/shell
+    image: cloudnative-demo/shell:latest
+    environment:
+      API_BASE_URL: http://localhost:5000
+      PRODUCTS_REMOTE_URL: http://localhost:4201/remoteEntry.json
+    ports:
+      - "4200:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      products-mfe:
+        condition: service_healthy
+    networks: [shop-net]
+
+networks:
+  shop-net:
+    driver: bridge

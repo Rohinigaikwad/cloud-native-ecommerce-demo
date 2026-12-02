@@ -1,0 +1,22 @@
+<section class="mfe-frame">
+  <span class="mfe-badge">Products micro-frontend (remote)</span>
+  <a routerLink="/products">&larr; Back to products</a>
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  } @else if (product(); as p) {
+    <div class="detail">
+      <div class="emoji big">{{ p.emoji }}</div>
+      <div>
+        <h2>{{ p.name }}</h2>
+        <p>{{ p.description }}</p>
+        <p class="muted">Category: {{ p.category }} · In stock: {{ p.stock }}</p>
+        <p class="price">{{ p.price | currency: 'EUR' }}</p>
+        <!-- Hand-off to the Shell: /checkout/:id is owned by the Shell application. -->
+        <a class="btn" [routerLink]="['/checkout', p.id]">Buy now</a>
+      </div>
+    </div>
+  } @else {
+    <p class="muted">Loading…</p>
+  }
+</section>

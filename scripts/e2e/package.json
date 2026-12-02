@@ -1,0 +1,12 @@
+{
+  "name": "cloud-native-demo-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Browser smoke test for the Cloud-Native E-Commerce Demo (uses the installed Edge/Chrome)",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

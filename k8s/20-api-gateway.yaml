@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: cloud-native-demo
+  labels: { app: api-gateway, tier: gateway }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: api-gateway }
+  template:
+    metadata:
+      labels: { app: api-gateway, tier: gateway }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: api-gateway
+          image: cloudnative-demo/api-gateway:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              valueFrom: { configMapKeyRef: { name: shop-config, key: ASPNETCORE_ENVIRONMENT } }
+            # YARP backend addresses -> Kubernetes Service names
+            - name: ReverseProxy__Clusters__products__Destinations__primary__Address
+              valueFrom: { configMapKeyRef: { name: shop-config, key: PRODUCT_SERVICE_URL } }
+            - name: ReverseProxy__Clusters__orders__Destinations__primary__Address
+              valueFrom: { configMapKeyRef: { name: shop-config, key: ORDER_SERVICE_URL } }
+            # CORS: origins the browser uses for the two frontends in this environment
+            - name: Cors__AllowedOrigins__0
+              valueFrom: { configMapKeyRef: { name: shop-config, key: CORS_ORIGIN_SHELL } }
+            - name: Cors__AllowedOrigins__1
+              valueFrom: { configMapKeyRef: { name: shop-config, key: CORS_ORIGIN_PRODUCTS } }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: cloud-native-demo
+spec:
+  type: LoadBalancer # Docker Desktop maps this to http://localhost:8082
+  selector: { app: api-gateway }
+  ports:
+    - port: 8082
+      targetPort: 8080

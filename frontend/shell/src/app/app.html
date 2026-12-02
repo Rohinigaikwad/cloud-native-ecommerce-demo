@@ -1,0 +1,17 @@
+<header class="topbar">
+  <a routerLink="/" class="brand">☁️ Cloud-Native Shop</a>
+  <nav>
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Home</a>
+    <a routerLink="/products" routerLinkActive="active">Products</a>
+    <a routerLink="/orders" routerLinkActive="active">Orders</a>
+  </nav>
+  <span class="shell-badge">Angular Shell (host)</span>
+</header>
+
+<main class="content">
+  <router-outlet />
+</main>
+
+<footer class="footer">
+  Shell → API Gateway at <code>{{ gatewayUrl }}</code> · Products UI loaded at runtime via Native Federation
+</footer>
