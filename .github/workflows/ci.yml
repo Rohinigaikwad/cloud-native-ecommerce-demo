@@ -124,12 +124,26 @@ jobs:
           curl -fsS http://localhost:4200/federation.manifest.json | jq -e '."products-mfe"'
           curl -fsS http://localhost:4201/remoteEntry.json | jq -e '.name == "products-mfe"'
           echo "All smoke tests passed"
+      - name: API smoke tests (scripts/verify/api-smoke.mjs)
+        run: node scripts/verify/api-smoke.mjs http://localhost:5000 http://localhost:4200
       - name: Container logs
         if: always()
         run: docker compose logs --no-color
       - name: Stop the stack
         if: always()
         run: docker compose down
+
+  # 6) Architecture rules (scripts/verify/check-architecture.mjs): every service is wired
+  #    into every layer - health checks, internal-only networking, probes, gateway, tests, CI
+  architecture:
+    name: Architecture rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/verify/check-architecture.mjs
 
   # 5) Kubernetes manifests are valid against the Kubernetes API schemas
   k8s-manifests:
