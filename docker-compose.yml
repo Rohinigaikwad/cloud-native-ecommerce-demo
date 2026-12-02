@@ -28,6 +28,18 @@ services:
         condition: service_healthy
     networks: [shop-net]
 
+  review-service:
+    build: ./backend/src/ReviewService
+    image: cloudnative-demo/review-service:latest
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Checks that a reviewed product exists by calling the Product service
+      Services__ProductServiceUrl: http://product-service:8080
+    depends_on:
+      product-service:
+        condition: service_healthy
+    networks: [shop-net]
+
   api-gateway:
     build: ./backend/src/ApiGateway
     image: cloudnative-demo/api-gateway:latest
@@ -35,6 +47,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ReverseProxy__Clusters__products__Destinations__primary__Address: http://product-service:8080
       ReverseProxy__Clusters__orders__Destinations__primary__Address: http://order-service:8080
+      ReverseProxy__Clusters__reviews__Destinations__primary__Address: http://review-service:8080
       Cors__AllowedOrigins__0: http://localhost:4200
       Cors__AllowedOrigins__1: http://localhost:4201
     ports:
@@ -43,6 +56,8 @@ services:
       product-service:
         condition: service_healthy
       order-service:
+        condition: service_healthy
+      review-service:
         condition: service_healthy
     networks: [shop-net]
 

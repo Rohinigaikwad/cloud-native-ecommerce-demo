@@ -6,6 +6,7 @@ resources:
   - 01-configmap.yaml
   - 10-product-service.yaml
   - 11-order-service.yaml
+  - 12-review-service.yaml
   - 20-api-gateway.yaml
   - 30-products-mfe.yaml
   - 31-shell.yaml

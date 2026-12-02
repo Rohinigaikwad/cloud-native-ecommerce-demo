@@ -25,6 +25,11 @@ What was actually run to verify each part of the system, and what it returned. R
 | 19 | Full journey on Kubernetes | Browser E2E against `http://localhost:8080` | ✅ remote from `:8081`, gateway `:8082`, order confirmed |
 | 20 | GitHub Actions: push trigger | Push to `main` → runs [#1](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/actions/runs/46836269821) and [#2](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/actions/runs/46837005338) | ✅ all 10 jobs green (2m 10s, 1m 54s) |
 | 21 | GitHub Actions: pull-request trigger | [PR #1](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/pull/1) → [run](https://github.com/Rohinigaikwad/cloud-native-ecommerce-demo/actions/runs/46837401933) (event `pull_request`) | ✅ all 10 checks green on the PR |
+| 22 | Review service (added with `/add-microservice`) | `dotnet test` | ✅ 22/22 backend tests (Review 11) |
+| 23 | Architecture rules | `node scripts/verify/check-architecture.mjs`, and against a deliberately broken copy | ✅ 48/48 rules; broken copy: 18 rules failed as expected |
+| 24 | Full verification | `node scripts/verify/verify-stack.mjs --full` | ✅ all 8 stages: 6/6 containers healthy, 7/7 API checks, browser E2E shows reviews |
+| 25 | Review service on Kubernetes | Fresh `kubectl apply -k k8s/` → API smoke + browser E2E on :8080 | ✅ 7 pods Running, 7/7 API checks, "4.7 out of 5 (3 reviews)" on the product page |
+| 26 | Independent review | `architecture-reviewer` subagent | ✅ 1 real UI bug found and fixed, with a test confirmed to fail without the fix ([details](AI-HARNESS.md#reviewer-result)) |
 
 ## GitHub Actions run #1
 
@@ -101,4 +106,6 @@ service/shell             LoadBalancer   localhost     8080:32620/TCP
 | Angular's unit-test builder warned that it was pointed at the federation build target | Pointed `test.options.buildTarget` at the plain `esbuild` target in both `angular.json` files |
 | CI smoke test compared the order total as the string `"698"`, but .NET returns `698.00` | Compare numerically with `jq -e '.total == 698'` (the real CI log confirms `698.00`) |
 | A Git commit in a public repo would have exposed the work email address | Repo-local Git identity uses the GitHub no-reply address |
+| Kubernetes: gateway got `502` right after a fresh deployment (`Connection refused`, the routes to the new Services not working yet) | `api-smoke.mjs` waits up to 60 s for the backends before asserting; re-verified from a fresh deployment (waited 2 s) |
+| Product page could show the previous product's reviews (found by the reviewer subagent) | State cleared per product, late responses ignored; unit test fails without the fix |
 | Gateway → Product pods always hit the same pod | Not a bug: Kubernetes Services balance per TCP connection and YARP reuses keep-alive connections. Documented, and shown with fresh connections |

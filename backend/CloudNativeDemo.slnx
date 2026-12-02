@@ -3,9 +3,11 @@
     <Project Path="src/ApiGateway/ApiGateway.csproj" />
     <Project Path="src/OrderService/OrderService.csproj" />
     <Project Path="src/ProductService/ProductService.csproj" />
+    <Project Path="src/ReviewService/ReviewService.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/OrderService.Tests/OrderService.Tests.csproj" />
     <Project Path="tests/ProductService.Tests/ProductService.Tests.csproj" />
+    <Project Path="tests/ReviewService.Tests/ReviewService.Tests.csproj" />
   </Folder>
 </Solution>

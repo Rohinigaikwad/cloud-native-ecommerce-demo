@@ -16,6 +16,31 @@
         <a class="btn" [routerLink]="['/checkout', p.id]">Buy now</a>
       </div>
     </div>
+
+    <!-- Data from the Review service (a separate microservice), through the gateway. -->
+    <section class="reviews" aria-label="Customer reviews">
+      <h3>Customer reviews</h3>
+      @if (reviewsUnavailable()) {
+        <p class="muted" data-testid="reviews-unavailable">Reviews are unavailable right now.</p>
+      } @else if (reviews(); as r) {
+        @if (r.count === 0) {
+          <p class="muted" data-testid="rating">No reviews yet.</p>
+        } @else {
+          <p data-testid="rating">
+            <span class="stars" aria-hidden="true">{{ stars(r.averageRating) }}</span>
+            {{ r.averageRating | number: '1.1-1' }} out of 5 ({{ r.count }} reviews)
+          </p>
+          <ul class="review-list">
+            @for (review of r.reviews.slice(0, 3); track review.id) {
+              <li>
+                <span class="stars" aria-hidden="true">{{ stars(review.rating) }}</span>
+                <strong>{{ review.author }}</strong>: {{ review.comment }}
+              </li>
+            }
+          </ul>
+        }
+      }
+    </section>
   } @else {
     <p class="muted">Loading…</p>
   }

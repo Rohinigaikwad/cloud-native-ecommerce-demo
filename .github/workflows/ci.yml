@@ -71,6 +71,8 @@ jobs:
             context: backend/src/ProductService
           - image: order-service
             context: backend/src/OrderService
+          - image: review-service
+            context: backend/src/ReviewService
           - image: api-gateway
             context: backend/src/ApiGateway
           - image: products-mfe

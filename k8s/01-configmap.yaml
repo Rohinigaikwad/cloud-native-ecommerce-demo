@@ -11,6 +11,7 @@ data:
   # Internal (cluster DNS) URLs: <service-name>.<namespace>.svc.cluster.local -> short form works inside the namespace
   PRODUCT_SERVICE_URL: "http://product-service:8080"
   ORDER_SERVICE_URL: "http://order-service:8080"
+  REVIEW_SERVICE_URL: "http://review-service:8080"
 
   # Browser-facing URLs (Docker Desktop exposes LoadBalancer services on localhost)
   API_BASE_URL: "http://localhost:8082"

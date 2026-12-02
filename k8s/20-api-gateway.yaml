@@ -28,6 +28,8 @@ spec:
               valueFrom: { configMapKeyRef: { name: shop-config, key: PRODUCT_SERVICE_URL } }
             - name: ReverseProxy__Clusters__orders__Destinations__primary__Address
               valueFrom: { configMapKeyRef: { name: shop-config, key: ORDER_SERVICE_URL } }
+            - name: ReverseProxy__Clusters__reviews__Destinations__primary__Address
+              valueFrom: { configMapKeyRef: { name: shop-config, key: REVIEW_SERVICE_URL } }
             # CORS: origins the browser uses for the two frontends in this environment
             - name: Cors__AllowedOrigins__0
               valueFrom: { configMapKeyRef: { name: shop-config, key: CORS_ORIGIN_SHELL } }

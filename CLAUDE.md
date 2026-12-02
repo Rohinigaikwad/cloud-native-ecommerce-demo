@@ -37,7 +37,7 @@ These are enforced by `node scripts/verify/check-architecture.mjs`. A change tha
 - Minimal APIs, grouped under `/api/<plural-noun>`, with an `X-Served-By: <service>/<machine>` response header.
 - Validation errors return `400` via `Results.ValidationProblem`. If a service it depends on is down, return `503`, never `500`.
 - Service-to-service calls use a typed `HttpClient` behind an interface, so tests can replace it with a fake.
-- Local dev ports: gateway 5000, Product 5101, Order 5102 (next free: 5103). Shell 4200, Products remote 4201.
+- Local dev ports: gateway 5000, Product 5101, Order 5102, Review 5103 (next free: 5104). Shell 4200, Products remote 4201.
 - Container port is always 8080. Kubernetes public ports: shell 8080, remote 8081, gateway 8082.
 
 ## How to verify a change

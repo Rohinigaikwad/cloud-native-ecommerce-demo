@@ -26,6 +26,22 @@ const post = (path, data) => json(path, { method: 'POST', headers: { 'Content-Ty
 
 console.log(`API smoke tests via ${gateway}`);
 
+// Warm-up: right after a fresh Kubernetes deployment the pods can report Ready a few
+// seconds before the routes to their new Services work (the gateway then gets "connection
+// refused" and answers 502). Wait until a backend route answers before asserting anything.
+const warmUpStart = Date.now();
+for (;;) {
+  const ok = await fetch(`${gateway}/api/products`).then((r) => r.ok, () => false);
+  if (ok) break;
+  if (Date.now() - warmUpStart > 60_000) {
+    console.log('  ✖ backends not reachable through the gateway within 60 s');
+    break;
+  }
+  await new Promise((r) => setTimeout(r, 2000));
+}
+const waited = Math.round((Date.now() - warmUpStart) / 1000);
+if (waited > 0) console.log(`  (waited ${waited}s for the backends to become reachable)`);
+
 await check('gateway /health', async () => {
   const res = await fetch(`${gateway}/health`);
   const text = await res.text();
@@ -50,6 +66,20 @@ await check('POST /api/orders (Order service calls Product service)', async () =
 await check('POST /api/orders rejects quantity 11 with 400', async () => {
   const { status } = await post('/api/orders', { productId: 3, quantity: 11, customerName: 'Smoke Test' });
   assert(status === 400, `got ${status}`);
+});
+
+await check('GET /api/reviews/product/3 (Review service)', async () => {
+  const { status, body, headers } = await json('/api/reviews/product/3');
+  assert(status === 200 && body.count >= 3 && body.averageRating > 0, `got ${status} ${JSON.stringify(body)}`);
+  return `${body.count} reviews, average ${body.averageRating}, served by ${headers.get('x-served-by')}`;
+});
+
+await check('POST /api/reviews (Review service calls Product service)', async () => {
+  const { status, body } = await post('/api/reviews', { productId: 2, rating: 5, author: 'Smoke Test', comment: 'Works' });
+  assert(status === 201 && body.id?.startsWith('REV-'), `got ${status} ${JSON.stringify(body)}`);
+  const unknown = await post('/api/reviews', { productId: 999, rating: 5, author: 'Smoke Test' });
+  assert(unknown.status === 400, `review for unknown product returned ${unknown.status}`);
+  return `${body.id}; unknown product rejected with 400`;
 });
 
 await check('CORS preflight from the Shell origin', async () => {

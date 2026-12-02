@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: review-service
+  namespace: cloud-native-demo
+  labels: { app: review-service, tier: backend }
+spec:
+  # Reviews are kept IN MEMORY for this demo, so we run exactly one replica.
+  # With a real database this service could scale out like the Product service.
+  replicas: 1
+  selector:
+    matchLabels: { app: review-service }
+  template:
+    metadata:
+      labels: { app: review-service, tier: backend }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: review-service
+          image: cloudnative-demo/review-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              valueFrom: { configMapKeyRef: { name: shop-config, key: ASPNETCORE_ENVIRONMENT } }
+            - name: Services__ProductServiceUrl # service-to-service call via cluster DNS
+              valueFrom: { configMapKeyRef: { name: shop-config, key: PRODUCT_SERVICE_URL } }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: review-service
+  namespace: cloud-native-demo
+spec:
+  type: ClusterIP
+  selector: { app: review-service }
+  ports:
+    - port: 8080
+      targetPort: 8080

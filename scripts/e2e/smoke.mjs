@@ -43,6 +43,9 @@ try {
   await page.getByTestId('product-3').getByRole('link', { name: 'Select' }).click();
   await page.getByRole('heading', { name: '4K Monitor' }).waitFor();
   step('Product selected: 4K Monitor');
+  const rating = (await page.getByTestId('rating').textContent({ timeout: 15000 }))?.replace(/\s+/g, ' ').trim();
+  if (!rating?.includes('out of 5')) throw new Error(`Review summary missing on product page: "${rating}"`);
+  step(`Reviews shown (Review service via gateway): ${rating}`);
   await shot('03-product-detail');
 
   // 4. Hand-off to Shell checkout

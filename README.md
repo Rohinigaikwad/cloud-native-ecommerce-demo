@@ -7,17 +7,18 @@ A small but complete online shop that shows how these technologies fit together 
 | Technology | Used here for |
 |---|---|
 | **Micro-Frontends** (Angular 22 + Native Federation) | An Angular **Shell** that loads a separately built and deployed **Products** app at runtime |
-| **Microservices** (ASP.NET Core / .NET 10) | Independent **Product** and **Order** services, each with its own API, tests and health endpoint |
-| **API Gateway** (YARP) | A single entry point that routes `/api/products/**` and `/api/orders/**` to the right service and handles CORS |
+| **Microservices** (ASP.NET Core / .NET 10) | Independent **Product**, **Order** and **Review** services, each with its own API, tests and health endpoint |
+| **API Gateway** (YARP) | A single entry point that routes `/api/products/**`, `/api/orders/**` and `/api/reviews/**` to the right service and handles CORS |
 | **Docker** + **Docker Compose** | Every part is a container image; the whole system starts with one command |
 | **Kubernetes** | Deployments, Services, ConfigMap, health probes, scaling and self-healing on a local cluster |
 | **CI** (GitHub Actions) | Builds and tests everything, builds all images, runs the stack and smoke-tests it on every push and pull request |
+| **AI agent harness** (Claude Code) | Project guide, custom skills, a reviewer subagent and executable architecture rules, so AI agents change the system safely. See [docs/AI-HARNESS.md](docs/AI-HARNESS.md) |
 
 User journey: **browse products → select one → place an order → see the confirmation** (and the order history).
 
 > This is a focused learning demo: data is in memory, there is no database, authentication or payment. Those were left out on purpose.
 
-**Contents:** [Architecture](#architecture) · [Request flow](#frontend-to-backend-communication-flow) · [Project structure](#project-structure) · [Run it](#running-the-application) · [Docker](#docker) · [Kubernetes](#kubernetes) · [GitHub Actions](#github-actions-ci) · [Testing](#testing) · [Troubleshooting](#troubleshooting) · [Demo script](#end-to-end-demo-instructions) · [Technology explanations](#technology-explanations)
+**Contents:** [Architecture](#architecture) · [Request flow](#frontend-to-backend-communication-flow) · [Project structure](#project-structure) · [Run it](#running-the-application) · [Docker](#docker) · [Kubernetes](#kubernetes) · [GitHub Actions](#github-actions-ci) · [Testing](#testing) · [Troubleshooting](#troubleshooting) · [Demo script](#end-to-end-demo-instructions) · [Technology explanations](#technology-explanations) · [AI agent harness](#ai-agent-harness)
 
 ---
 
@@ -36,6 +37,7 @@ flowchart LR
         gw["API Gateway (YARP)<br/>routing + CORS<br/>:5000"]
         ps["Product Service<br/>GET /api/products"]
         os["Order Service<br/>POST/GET /api/orders"]
+        rs["Review Service<br/>GET/POST /api/reviews"]
     end
 
     user -->|"1. loads app"| shell
@@ -43,7 +45,9 @@ flowchart LR
     user -->|"3. all API calls"| gw
     gw -->|"/api/products/**"| ps
     gw -->|"/api/orders/**"| os
+    gw -->|"/api/reviews/**"| rs
     os -->|"4. looks up price<br/>(service-to-service)"| ps
+    rs -->|"checks product exists"| ps
 ```
 
 **Who owns what**
@@ -51,10 +55,11 @@ flowchart LR
 | Part | Responsibility | Talks to |
 |---|---|---|
 | **Shell** (host) | App frame and navigation, checkout form, order confirmation, order history | Gateway (`/api/products/{id}`, `/api/orders`) |
-| **Products remote** | Product catalogue: list and detail page. Exposes its routes to the Shell | Gateway (`/api/products`) |
-| **API Gateway** | Single public API entry point: routing, CORS | Product + Order services |
+| **Products remote** | Product catalogue: list and detail page (with customer reviews). Exposes its routes to the Shell | Gateway (`/api/products`, `/api/reviews`) |
+| **API Gateway** | Single public API entry point: routing, CORS | Product, Order and Review services |
 | **Product Service** | Owns product data (in-memory catalogue) | – |
 | **Order Service** | Validates and stores orders (in-memory). Gets the real price from the Product service, so the browser can't set its own price | Product Service |
+| **Review Service** | Stores product reviews (in-memory, seeded) and returns the average rating per product. Checks with the Product service that a reviewed product exists | Product Service |
 
 The remote hands over to the Shell through a **URL contract**: the product detail page links to `/checkout/:id`, which belongs to the Shell. The two apps share no code, only the URL and the Angular framework, which Native Federation shares at runtime as a singleton.
 
@@ -100,6 +105,7 @@ Routes live in [`backend/src/ApiGateway/appsettings.json`](backend/src/ApiGatewa
 |---|---|---|---|---|---|
 | `/api/products/**` | `products-route` | `products` | `http://localhost:5101` | `http://product-service:8080` | `http://product-service:8080` |
 | `/api/orders/**` | `orders-route` | `orders` | `http://localhost:5102` | `http://order-service:8080` | `http://order-service:8080` |
+| `/api/reviews/**` | `reviews-route` | `reviews` | `http://localhost:5103` | `http://review-service:8080` | `http://review-service:8080` |
 | `/health` | (gateway itself) | – | | | |
 
 Backend addresses and CORS origins are overridden with environment variables. ASP.NET Core maps `__` to nested configuration:
@@ -120,6 +126,9 @@ Cors__AllowedOrigins__0=http://localhost:4200
 | POST | `/api/orders` | Create order `{ "productId": 3, "quantity": 2, "customerName": "Demo User" }` → `201` + order. `400` for an unknown product or a quantity outside 1–10, `503` if the Product service is down |
 | GET | `/api/orders` | All orders (newest first) |
 | GET | `/api/orders/{id}` | One order |
+| GET | `/api/reviews/product/{productId}` | Average rating, count and reviews for one product (empty summary if none) |
+| POST | `/api/reviews` | Create review `{ "productId": 3, "rating": 5, "author": "Demo User", "comment": "Great" }` → `201`. `400` for a rating outside 1–5, a missing author, a comment over 500 characters or an unknown product, `503` if the Product service is down |
+| GET | `/api/reviews/{id}` | One review |
 | GET | `/health` | Health check (every service and the gateway) |
 
 Each service also serves its OpenAPI document at `/openapi/v1.json`. Every response carries an `X-Served-By` header naming the container or pod that answered, which makes load balancing visible.
@@ -131,6 +140,7 @@ CloudNativeDemo/
 ├─ backend/                         .NET 10 solution (CloudNativeDemo.slnx)
 │  ├─ src/ProductService/           Product microservice (+ Dockerfile)
 │  ├─ src/OrderService/             Order microservice (+ Dockerfile)
+│  ├─ src/ReviewService/            Review microservice (+ Dockerfile)
 │  ├─ src/ApiGateway/               YARP API Gateway (+ Dockerfile)
 │  └─ tests/                        xUnit integration tests (WebApplicationFactory)
 ├─ frontend/
@@ -140,7 +150,10 @@ CloudNativeDemo/
 ├─ .github/workflows/ci.yml         GitHub Actions pipeline
 ├─ docker-compose.yml               Whole system in Docker
 ├─ scripts/e2e/                     Browser smoke test (Playwright + installed Edge/Chrome)
-└─ docs/                            Demo guide + screenshots
+├─ scripts/verify/                  Architecture rules, API smoke tests, full verification
+├─ .claude/                         AI agent harness: skills + reviewer subagent
+├─ CLAUDE.md, AGENTS.md             Project guide for AI coding agents
+└─ docs/                            Demo guide, AI harness, verification record, screenshots
 ```
 
 The two frontends are **separate npm workspaces**, each with its own `package.json` and build, just as two teams would have them.
@@ -174,6 +187,7 @@ Run each of these in its own terminal:
 # Backend
 dotnet run --project backend/src/ProductService      # http://localhost:5101
 dotnet run --project backend/src/OrderService        # http://localhost:5102
+dotnet run --project backend/src/ReviewService       # http://localhost:5103
 dotnet run --project backend/src/ApiGateway          # http://localhost:5000
 
 # Frontend (npm install once in each folder)
@@ -192,6 +206,7 @@ Options A and B use the same ports, so run only one at a time.
 | API Gateway | 5000 | 5000 | **8082** |
 | Product Service | 5101 | internal only | internal only (ClusterIP) |
 | Order Service | 5102 | internal only | internal only (ClusterIP) |
+| Review Service | 5103 | internal only | internal only (ClusterIP) |
 
 Kubernetes uses different ports, so it can run **at the same time** as Docker Compose.
 
@@ -205,6 +220,7 @@ Kubernetes uses different ports, so it can run **at the same time** as Docker Co
 |---|---|---|---|
 | `cloudnative-demo/product-service` | `backend/src/ProductService/Dockerfile` | `dotnet/sdk:10.0` → `dotnet/aspnet:10.0-alpine` | ~180 MB |
 | `cloudnative-demo/order-service` | `backend/src/OrderService/Dockerfile` | same | ~180 MB |
+| `cloudnative-demo/review-service` | `backend/src/ReviewService/Dockerfile` | same | ~180 MB |
 | `cloudnative-demo/api-gateway` | `backend/src/ApiGateway/Dockerfile` | same | ~180 MB |
 | `cloudnative-demo/products-mfe` | `frontend/products-mfe/Dockerfile` | `node:24-alpine` → `nginx:alpine` | ~100 MB |
 | `cloudnative-demo/shell` | `frontend/shell/Dockerfile` | same | ~100 MB |
@@ -227,18 +243,21 @@ flowchart TB
         gw["api-gateway"]
         ps["product-service:8080"]
         os["order-service:8080"]
+        rs["review-service:8080"]
     end
     browser --> p4200 --> shell
     browser --> p4201 --> mfe
     browser --> p5000 --> gw
     gw -->|http://product-service:8080| ps
     gw -->|http://order-service:8080| os
+    gw -->|http://review-service:8080| rs
     os -->|http://product-service:8080| ps
+    rs -->|http://product-service:8080| ps
 ```
 
 - **Internal URLs** such as `http://product-service:8080` are resolved by Docker's built-in DNS, using the service name from `docker-compose.yml`.
-- **Browser URLs** such as `http://localhost:5000` go through published ports. Only the gateway and the two frontends publish ports. The Product and Order services **can't be reached from outside**, so the gateway is the only way in.
-- `depends_on: condition: service_healthy` starts containers in order: Product → Order → Gateway → Shell.
+- **Browser URLs** such as `http://localhost:5000` go through published ports. Only the gateway and the two frontends publish ports. The Product, Order and Review services **can't be reached from outside**, so the gateway is the only way in.
+- `depends_on: condition: service_healthy` starts containers in order: Product → Order and Review → Gateway → Shell.
 
 ### Useful commands
 
@@ -266,10 +285,13 @@ flowchart TB
         svcGw["Service api-gateway<br/>LoadBalancer :8082"] --> podGw["Deployment api-gateway<br/>1 pod"]
         svcPs["Service product-service<br/>ClusterIP :8080"] --> podPs["Deployment product-service<br/>2 pods"]
         svcOs["Service order-service<br/>ClusterIP :8080"] --> podOs["Deployment order-service<br/>1 pod"]
+        svcRs["Service review-service<br/>ClusterIP :8080"] --> podRs["Deployment review-service<br/>1 pod"]
         podGw --> svcPs
         podGw --> svcOs
+        podGw --> svcRs
         podOs --> svcPs
-        cm -.-> podShell & podMfe & podGw & podOs
+        podRs --> svcPs
+        cm -.-> podShell & podMfe & podGw & podOs & podRs
     end
     browser --> svcShell
     browser --> svcMfe
@@ -282,6 +304,7 @@ flowchart TB
 | `01-configmap.yaml` | `shop-config`: internal service URLs, browser-facing URLs and CORS origins |
 | `10-product-service.yaml` | Deployment (**2 replicas**) + ClusterIP Service |
 | `11-order-service.yaml` | Deployment (**1 replica**, because orders are in memory) + ClusterIP Service |
+| `12-review-service.yaml` | Deployment (**1 replica**, because reviews are in memory) + ClusterIP Service |
 | `20-api-gateway.yaml` | Deployment + **LoadBalancer** Service (port 8082) |
 | `30-products-mfe.yaml`, `31-shell.yaml` | Deployments + LoadBalancer Services (8081, 8080) |
 | `kustomization.yaml` | Lists all manifests so one command applies everything |
@@ -292,7 +315,7 @@ Every Deployment has:
 - resource **requests and limits**
 - `imagePullPolicy: IfNotPresent`, so it uses the images built locally and needs no registry
 
-> **Why is the Order service a single replica?** It keeps orders in memory. With two pods, an order created on pod A would be missing when the confirmation page asks pod B. A real system would use a database, and then it could scale like the Product service. This is a good example of the "stateless services scale, stateful ones need external storage" rule.
+> **Why are the Order and Review services single replicas?** They keep their data in memory. With two pods, an order created on pod A would be missing when the confirmation page asks pod B. A real system would use a database, and then it could scale like the Product service. This is a good example of the "stateless services scale, stateful ones need external storage" rule.
 
 ### Deploy commands
 
@@ -344,7 +367,8 @@ flowchart LR
     trigger([push / pull_request]) --> be["backend<br/>restore, build, test<br/>(.NET 10)"]
     trigger --> fe["frontend (matrix)<br/>shell + products-mfe<br/>npm ci, test, build"]
     trigger --> k8s["k8s-manifests<br/>kustomize + kubeconform<br/>schema validation"]
-    be --> img["docker-images (matrix of 5)<br/>build every image<br/>(buildx + GHA cache)"]
+    trigger --> arch["architecture<br/>check-architecture.mjs<br/>48 rules"]
+    be --> img["docker-images (matrix of 6)<br/>build every image<br/>(buildx + GHA cache)"]
     fe --> img
     be --> it["integration<br/>docker compose up --wait<br/>curl smoke tests via gateway"]
     fe --> it
@@ -354,9 +378,10 @@ flowchart LR
 |---|---|
 | **backend** | The .NET solution compiles and all xUnit tests pass. Test results are uploaded as an artifact |
 | **frontend** (×2) | Each Angular app installs, its Vitest unit tests pass, and its production build succeeds. The two apps run as independent matrix entries |
-| **docker-images** (×5) | Every Dockerfile builds. Images are **not pushed**, because no registry or cloud account is needed |
-| **integration** | The whole system starts in Docker Compose on the CI runner. Real HTTP calls then go through the gateway: list products, create an order (checks the total is 698), read it back, check the CORS preflight, and fetch the Shell, the manifest and `remoteEntry.json` |
+| **docker-images** (×6) | Every Dockerfile builds. Images are **not pushed**, because no registry or cloud account is needed |
+| **integration** | The whole system starts in Docker Compose on the CI runner. Real HTTP calls then go through the gateway: list products, create an order (checks the total is 698), read it back, check the CORS preflight, and fetch the Shell, the manifest and `remoteEntry.json`. Then `scripts/verify/api-smoke.mjs` runs the shared smoke tests, including the Review service |
 | **k8s-manifests** | The Kubernetes YAML is valid against the Kubernetes API schemas (`kubeconform -strict`) |
+| **architecture** | Every microservice is wired into every layer the same way: health checks, non-root containers, internal-only networking, probes, gateway routes, tests and CI (`scripts/verify/check-architecture.mjs`) |
 
 To see it: **GitHub repo → Actions tab → CI**. The badge at the top of this README shows the latest result.
 
@@ -368,10 +393,12 @@ This is **CI** (continuous integration). **CD** (continuous deployment, i.e. pus
 
 | Level | Where | Command | Count |
 |---|---|---|---|
-| Backend integration tests | `backend/tests/*` (xUnit + `WebApplicationFactory`, in-memory test server) | `dotnet test backend/CloudNativeDemo.slnx` | 11 |
-| Frontend unit tests | `*.spec.ts` (Vitest + Angular TestBed, HTTP mocked) | `npx ng test --watch=false` in each app | 4 + 4 |
-| End-to-end browser test | `scripts/e2e/smoke.mjs` (Playwright with the installed Edge) | see below | 1 journey, 8 checks |
-| System smoke test | CI `integration` job (curl through the gateway) | GitHub Actions | 7 checks |
+| Backend integration tests | `backend/tests/*` (xUnit + `WebApplicationFactory`, in-memory test server) | `dotnet test backend/CloudNativeDemo.slnx` | 22 |
+| Frontend unit tests | `*.spec.ts` (Vitest + Angular TestBed, HTTP mocked) | `npx ng test --watch=false` in each app | 4 + 7 |
+| End-to-end browser test | `scripts/e2e/smoke.mjs` (Playwright with the installed Edge) | see below | 1 journey, 9 checks |
+| System smoke test | CI `integration` job (curl through the gateway) + `scripts/verify/api-smoke.mjs` | GitHub Actions, or `node scripts/verify/api-smoke.mjs` | 7 + 7 checks |
+| Architecture rules | `scripts/verify/check-architecture.mjs` | `node scripts/verify/check-architecture.mjs` | 48 rules |
+| Everything at once | `scripts/verify/verify-stack.mjs` | `node scripts/verify/verify-stack.mjs [--full]` | all of the above |
 
 The Order service tests replace the Product service with a fake (`FakeProductCatalogClient`). That way they cover the "Product service down → 503" case without starting any other service.
 
@@ -443,3 +470,20 @@ The same screenshots taken against Kubernetes and local dev are in [`docs/screen
 **Kubernetes.** Kubernetes runs containers across a cluster and keeps the system in the **desired state** you describe in YAML. A **Deployment** says "keep N copies of this pod running": delete one and it comes back. A **Service** gives pods a stable name and IP and load-balances between them. A **ConfigMap** holds environment-specific settings. **Probes** tell Kubernetes when a pod is ready for traffic and when to restart it.
 
 **GitHub Actions (CI).** On every push or pull request, GitHub starts fresh Linux machines and runs the pipeline in `ci.yml`: build, test, build images, start the whole system and smoke-test it. A broken change shows up as a red ❌ on the commit or pull request before it reaches anyone else.
+
+---
+
+## AI agent harness
+
+This repo is set up so that AI coding agents (Claude Code, or any agent that reads `AGENTS.md`) can change it safely and prove their changes work:
+
+| Part | File | Purpose |
+|---|---|---|
+| Project guide | [CLAUDE.md](CLAUDE.md) | Architecture rules, conventions, ports and how to verify a change. Agents read it first |
+| Skill `/add-microservice` | [.claude/skills/add-microservice/SKILL.md](.claude/skills/add-microservice/SKILL.md) | Adds a backend service wired into every layer, tests first, with preconditions that stop the agent early |
+| Skill `/verify-stack` | [.claude/skills/verify-stack/SKILL.md](.claude/skills/verify-stack/SKILL.md) | Runs the full verification and reports only what the output shows |
+| Subagent `architecture-reviewer` | [.claude/agents/architecture-reviewer.md](.claude/agents/architecture-reviewer.md) | Read-only reviewer: finds rule violations with file:line evidence, never edits |
+| Architecture rules | [scripts/verify/check-architecture.mjs](scripts/verify/check-architecture.mjs) | 15 executable rules per service, also run in CI |
+
+The **Review service** was added with this harness. [docs/AI-HARNESS.md](docs/AI-HARNESS.md) explains the design and records that run step by step.
+
