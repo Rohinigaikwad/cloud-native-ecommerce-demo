@@ -12,7 +12,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(process.argv[2] ?? join(fileURLToPath(import.meta.url), '../../..'));
-const read = (p) => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8') : null);
+// Normalise CRLF so the line-based rules work on Windows checkouts (git autocrlf) too.
+const read = (p) => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8').replace(/\r\n/g, '\n') : null);
 const kebab = (name) => name.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase(); // ReviewService -> review-service
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
